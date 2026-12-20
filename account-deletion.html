@@ -145,6 +145,12 @@
     .btn-danger:hover:not(:disabled) {
       background: #DC2626;
     }
+    .btn-plain {
+      margin-top: 12px;
+      background: transparent;
+      color: inherit;
+      border: 1px solid currentColor;
+    }
     .success-message {
       display: none;
       text-align: center;
@@ -246,6 +252,24 @@
     </form>
   </div>
 
+  <div class="container" id="confirm-step" style="display:none">
+    <div class="logo">
+      <h1>EchoDrop</h1>
+      <p>Account Deletion Request</p>
+    </div>
+
+    <h2>Delete your account?</h2>
+
+    <div class="warning">
+      <p><strong>Nothing has been deleted yet.</strong> If you go ahead, your account will be deleted in 7 days. You can cancel before then by signing in to the app.</p>
+    </div>
+
+    <div class="error-message" id="confirm-error" role="alert"></div>
+
+    <button type="button" class="btn btn-danger" id="confirm-delete-btn">Delete my account</button>
+    <button type="button" class="btn btn-plain" id="keep-btn">Keep my account</button>
+  </div>
+
   <div class="container success-message" id="success-msg">
     <h3>✓ Deletion Request Received</h3>
     <p>We've received your account deletion request. Your account will be permanently deleted in 7 days.</p>
@@ -301,8 +325,8 @@
       try {
         // Step 1 of 2. This only ASKS for a confirmation email; it can no
         // longer schedule anything on its own. Deletion happens when the user
-        // clicks the emailed link, which returns here with ?token=… and is
-        // handled by confirmDeletion() below.
+        // opens the emailed link, which returns here with ?token=…, and presses
+        // the button askToConfirm() shows below.
         // The endpoint replies identically whether or not the address exists,
         // so this page cannot be used to test whether someone has an account.
         const response = await fetch(`${DELETION_ENDPOINT}`, {
@@ -330,33 +354,64 @@
       }
     }
 
-    // Step 2 of 2: the emailed link lands back here with ?token=…
-    async function confirmDeletion(token) {
-      const form = document.getElementById('deletion-form');
+    // Step 2 of 2: the emailed link lands back here with ?token=...
+    // Opening it only asks. The token is sent when the person presses
+    // "Delete my account", so nothing that merely opens the link can confirm.
+    function askToConfirm(token) {
+      const step = document.getElementById('confirm-step');
+      const deleteBtn = document.getElementById('confirm-delete-btn');
+      const keepBtn = document.getElementById('keep-btn');
+      const confirmError = document.getElementById('confirm-error');
       const msg = document.getElementById('success-msg');
-      if (form) form.style.display = 'none';
-      msg.textContent = 'Confirming…';
-      msg.style.display = 'block';
 
-      try {
-        const response = await fetch(`${DELETION_ENDPOINT}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token }),
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || 'This link is no longer valid.');
-        msg.textContent = data.message || 'Your account is scheduled for deletion.';
-      } catch (err) {
-        msg.style.display = 'none';
-        if (form) form.style.display = 'block';
-        showError(err.message || 'This link is invalid or has expired. Please request a new one.');
+      document.getElementById('deletion-form').style.display = 'none';
+      step.style.display = 'block';
+
+      function finish(text) {
+        step.style.display = 'none';
+        msg.textContent = text;
+        msg.style.display = 'block';
       }
+
+      keepBtn.addEventListener('click', function() {
+        finish('Your account is unchanged. You can close this page.');
+      });
+
+      deleteBtn.addEventListener('click', async function() {
+        confirmError.style.display = 'none';
+        deleteBtn.disabled = true;
+        keepBtn.disabled = true;
+        deleteBtn.textContent = 'Confirming...';
+        try {
+          const response = await fetch(`${DELETION_ENDPOINT}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (response.status === 400) {
+            // Expired or already used: back to the form, to ask for a new link.
+            step.style.display = 'none';
+            document.getElementById('deletion-form').style.display = 'block';
+            showError(data.error || 'This link is invalid or has expired. Please request a new one.');
+            return;
+          }
+          if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+          finish(data.message || 'Your account is scheduled for deletion.');
+        } catch (err) {
+          // Nothing was recorded, so the same button tries again.
+          confirmError.textContent = err.message || 'Something went wrong. Please try again.';
+          confirmError.style.display = 'block';
+          deleteBtn.disabled = false;
+          keepBtn.disabled = false;
+          deleteBtn.textContent = 'Delete my account';
+        }
+      });
     }
 
     (function handleEmailedLink() {
       const token = new URLSearchParams(window.location.search).get('token');
-      if (token) confirmDeletion(token);
+      if (token) askToConfirm(token);
     })();
 
     function showError(msg) {
