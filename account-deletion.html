@@ -210,7 +210,7 @@
     </div>
 
     <div class="grace-period">
-      <p><strong>7-day grace period:</strong> Your account will be scheduled for deletion in 7 days. You can cancel this request by logging into the app before then.</p>
+      <p><strong>7-day grace period:</strong> Your account will be scheduled for deletion in 7 days. To cancel before then, sign in to the app and tap <strong>Cancel deletion</strong>. Signing in alone doesn't cancel it.</p>
     </div>
 
     <form id="delete-form" onsubmit="handleSubmit(event)">
@@ -261,7 +261,7 @@
     <h2>Delete your account?</h2>
 
     <div class="warning">
-      <p><strong>Nothing has been deleted yet.</strong> If you go ahead, your account will be deleted in 7 days. You can cancel before then by signing in to the app.</p>
+      <p><strong>Nothing has been deleted yet.</strong> If you go ahead, your account will be deleted in 7 days. To cancel before then, sign in to the app and tap <strong>Cancel deletion</strong>. Signing in alone doesn't cancel it.</p>
     </div>
 
     <div class="error-message" id="confirm-error" role="alert"></div>
@@ -273,7 +273,7 @@
   <div class="container success-message" id="success-msg">
     <h3>✓ Deletion Request Received</h3>
     <p>We've received your account deletion request. Your account will be permanently deleted in 7 days.</p>
-    <p style="margin-top: 12px;">You'll receive a confirmation email at the address you provided. To cancel, simply log into the EchoDrop app before the deletion date.</p>
+    <p style="margin-top: 12px;">You'll receive a confirmation email at the address you provided. To cancel, sign in to the EchoDrop app before the deletion date and tap Cancel deletion.</p>
   </div>
 
   <div class="footer">
@@ -363,6 +363,7 @@
       const keepBtn = document.getElementById('keep-btn');
       const confirmError = document.getElementById('confirm-error');
       const msg = document.getElementById('success-msg');
+      let unanswered = false; // an earlier press got no clear answer
 
       document.getElementById('deletion-form').style.display = 'none';
       step.style.display = 'block';
@@ -389,6 +390,11 @@
             body: JSON.stringify({ token }),
           });
           const data = await response.json().catch(() => ({}));
+          if (response.status === 400 && unanswered) {
+            // The link may be spent because that earlier press worked.
+            finish('Your deletion may already be scheduled. Check your email, or sign in to the app to see it.');
+            return;
+          }
           if (response.status === 400) {
             // Expired or already used: back to the form, to ask for a new link.
             step.style.display = 'none';
@@ -399,7 +405,8 @@
           if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
           finish(data.message || 'Your account is scheduled for deletion.');
         } catch (err) {
-          // Nothing was recorded, so the same button tries again.
+          // No clear answer: it may or may not have been recorded. The button tries again.
+          unanswered = true;
           confirmError.textContent = err.message || 'Something went wrong. Please try again.';
           confirmError.style.display = 'block';
           deleteBtn.disabled = false;
